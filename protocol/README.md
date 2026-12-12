@@ -1,6 +1,6 @@
 # Protocol header extract
 
-`protocol_compare.py` reads one DICOM header per series and writes a CSV. It does not load pixels, and it does not decide whether a difference caused a false positive. That comparison is done afterward from the CSV.
+`protocol_compare.py` reads one DICOM header per series and writes a CSV. It does not load pixels, and it does not decide whether a difference caused a false positive. That comparison is done afterward from the CSV. The training and locked-test comparison is in `results.md`.
 
 ```bash
 python protocol_compare.py \

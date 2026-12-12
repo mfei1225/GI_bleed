@@ -9,6 +9,7 @@ preprocessing/   register, segment, export slices, GI occupancy, optional volume
 inference/       MaxViT and detector slice scores
 aggregation/     one score per study
 review/          browser dashboard for those scores
+protocol/        DICOM header extract, plus the train and test comparison
 ```
 
 Run preprocessing, inference, and aggregation in that order. Review is optional and does not need a GPU. Each subfolder has its own README and requirements.
