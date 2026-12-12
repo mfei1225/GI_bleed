@@ -397,7 +397,6 @@ def main() -> None:
     parser.add_argument("--force-label", action="store_true", help="Use the --images name even when InstitutionName is present.")
     parser.add_argument("--out", default="headers.csv", help="One row per series")
     parser.add_argument("--calls", default="", help="Optional CSV: Subject, Accession, group")
-    parser.add_argument("--csv-only", action="store_true", help="Write the CSV and skip the summary tables.")
     args = parser.parse_args()
 
     subjects = _subject_keys(Path(args.subjects)) if args.subjects else None
@@ -412,8 +411,6 @@ def main() -> None:
         row["group"] = calls.get((row["subject"], row["accession"]), "")
     _write(Path(args.out), rows)
     print(f"[headers] wrote {args.out}", flush=True)
-    if args.csv_only:
-        return
     _print("By institution", summarize(rows, "institution"))
     if calls:
         tagged = [row for row in rows if row["group"]]

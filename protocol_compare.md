@@ -12,7 +12,7 @@ python protocol_compare.py \
 
 `--images` is a folder of `<Subject>/<Accession>/CT/<Scan>/*.dcm`. The name before `=` is used when `InstitutionName` is missing or anonymized. `--subjects` keeps only those ids. It accepts a text file, one id per line, or a split JSON with `labeled` and `controls`. Numeric ids match with or without leading zeros. `--force-label` keeps the name from `--images` when the same archive is scanned twice, once for training and once for test.
 
-`--calls` is an optional CSV with `Subject`, `Accession`, and `group` (`fp`, `tp`, `tn`, `fn`). The printed summary then also splits by that group. `--csv-only` writes `headers.csv` and skips those summary tables.
+`--calls` is an optional CSV with `Subject`, `Accession`, and `group` (`fp`, `tp`, `tn`, `fn`). The printed summary then also splits by that group. The CSV is always written, and the summary tables are always printed.
 
 Use the original scanner DICOMs. Registered slice files have had their geometry rewritten, so slice thickness and contrast timing there are not the acquisition.
 
