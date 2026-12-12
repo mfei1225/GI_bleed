@@ -22,6 +22,7 @@ import torch
 
 from detector import OFFSETS, axial_mm, detect_batch, load_detector, load_phase_slices, neighbor_z, slice_tensor
 from model import load_bleed_model
+from view_channels import pack_ncdiff
 
 PHASES = ("Venous", "NonCon", "Arterial")
 
@@ -58,27 +59,20 @@ def _forward(model, x, device, amp: bool):
         return model(x).float().cpu().numpy()
 
 
-def _ncdiff_at(vols, z: int) -> np.ndarray:
+def _ncdiff_at(vols, z: int, six_channel_views: bool = False) -> np.ndarray:
     v = np.asarray(vols["Venous"][z], dtype=np.float32) / 255.0
     nc = vols["NonCon"]
     art = vols["Arterial"]
-    if nc is None:
-        vnc = np.zeros_like(v)
-        anc = np.zeros_like(v)
-    else:
-        nc_z = np.asarray(nc[min(z, nc.shape[0] - 1)], dtype=np.float32) / 255.0
-        vnc = np.clip((v - nc_z) * 0.5 + 0.5, 0.0, 1.0)
-        if art is None:
-            anc = np.zeros_like(v)
-        else:
-            anc = np.clip((np.asarray(art[min(z, art.shape[0] - 1)], dtype=np.float32) / 255.0 - nc_z) * 0.5 + 0.5, 0.0, 1.0)
-    return np.stack([vnc, v, anc], axis=0)
+    nc_z = np.asarray(nc[min(z, nc.shape[0] - 1)], dtype=np.float32) / 255.0 if nc is not None else None
+    art_z = np.asarray(art[min(z, art.shape[0] - 1)], dtype=np.float32) / 255.0 if art is not None else None
+    packed = pack_ncdiff(v, nc_z, art_z, nc is not None, art is not None, six_channel_views)
+    return packed.transpose(2, 0, 1)
 
 
-def _ncdiff(vols, z: int, axial) -> np.ndarray:
+def _ncdiff(vols, z: int, axial, six_channel_views: bool = False) -> np.ndarray:
     """Five difference views at −2..+2 mm, concatenated on the channel axis."""
     nz = int(vols["Venous"].shape[0])
-    views = [_ncdiff_at(vols, neighbor_z(axial, z, dz, nz)) for dz in OFFSETS]
+    views = [_ncdiff_at(vols, neighbor_z(axial, z, dz, nz), six_channel_views) for dz in OFFSETS]
     return np.concatenate(views, axis=0)
 
 
@@ -96,6 +90,7 @@ def _run_maxvit(data, studies, ckpts, device, stride, batch, amp):
     nz_of = {}
     for ck in ckpts:
         model = load_bleed_model(ck, device)
+        six_channel_views = model.channels_per_view == 6
         print(f"[maxvit] {ck.name}", flush=True)
         for sid, acc in studies:
             vols = _load_cache(data, sid, acc)
@@ -105,7 +100,8 @@ def _run_maxvit(data, studies, ckpts, device, stride, batch, amp):
             zs = list(range(0, nz, stride))
             for start in range(0, len(zs), batch):
                 batch_z = zs[start : start + batch]
-                x = torch.from_numpy(np.stack([_ncdiff(vols, z, axial) for z in batch_z])).to(device)
+                slabs = [_ncdiff(vols, z, axial, six_channel_views) for z in batch_z]
+                x = torch.from_numpy(np.stack(slabs)).to(device)
                 prob = _forward(model, x, device, amp)
                 for z, pr in zip(batch_z, prob):
                     key = (sid, acc, int(z))

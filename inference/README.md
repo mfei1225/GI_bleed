@@ -27,11 +27,15 @@ Two models score every axial slice. This folder saves those slice scores. `aggre
 - channel 1 = venous
 - channel 2 = (arterial − non-contrast + 1) / 2
 
-The five views are concatenated in that offset order, so the tensor is 15 channels. Which slice is 1 mm away comes from `slices/<Subject>/<Accession>/ipp_map.json` (`axial_positions_mm`). If that file is missing, the offsets are slice indexes. The center view is always the slice being scored. The ends of the volume repeat the last available slice.
+Six-channel checkpoints append raw noncontrast, raw arterial, and `(venous − arterial + 1) / 2` to each view, in that order. If a phase is missing, its raw channel and the differences that depend on it are zero.
+
+The five views are concatenated in offset order, giving 15 or 30 channels depending on the checkpoint. Which slice is 1 mm away comes from `slices/<Subject>/<Accession>/ipp_map.json` (`axial_positions_mm`). If that file is missing, the offsets are slice indexes. The center view is always the slice being scored. The ends of the volume repeat the last available slice.
 
 Pixel values are the soft-tissue window, scaled to [0, 1]. Mid-gray on a difference channel means that phase looks like non-contrast. If non-contrast or arterial is missing, that difference channel is zero.
 
 The network is an 11-class CT injury head. Each view emits class 1 (extravasation). The fuse turns those five logits into one logit, then a sigmoid. The five fold checkpoints are averaged. Each scored slice keeps that probability. Turning the slices into one patient number is done in `aggregation`.
+
+Checkpoints trained with view attention apply self-attention across the five pooled feature vectors before the 11-class head. Inference loads the attention layer automatically when the checkpoint includes its weights.
 
 ### Detector
 
