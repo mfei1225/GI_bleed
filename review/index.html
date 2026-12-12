@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>GI bleed score review</title>
+<style>
+  :root {
+    --ink: #1c1b19;
+    --muted: #5f5b55;
+    --line: #e4e0d8;
+    --paper: #f7f6f3;
+    --card: #ffffff;
+    --bleed: #d55e00;
+    --control: #0072b2;
+    --blend: #009e73;
+    --gold: #8a6a12;
+    --bad: #b3432f;
+    --well: #101114;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    padding: 8px 16px 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+  }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; max-width: 980px; }
+  main {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .side, .view { min-height: 0; }
+  .side {
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+  }
+  .plots { padding: 10px 12px 0; overflow: auto; flex: 1 1 280px; min-height: 240px; }
+  .plot-block { margin-bottom: 8px; }
+  .plot-block h2 {
+    margin: 0 0 2px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  canvas.scatter { width: 100%; height: 210px; display: block; cursor: crosshair; }
+  canvas.profile { width: 100%; height: 96px; display: block; cursor: ew-resize; background: var(--card); }
+  .cap { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .swatch.ring { background: transparent; border: 1.5px solid var(--ink); width: 8px; height: 8px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+  .filters button, .transport button, .scale button, .chip {
+    font: inherit;
+    font-size: 12px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  .filters button.on, .transport button.on, .scale button.on {
+    background: var(--ink);
+    color: white;
+    border-color: var(--ink);
+  }
+  #q {
+    margin: 0 12px 8px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: inherit;
+    font-size: 13px;
+  }
+  #count { margin: 0 12px 6px; color: var(--muted); font-size: 12px; }
+  #list { overflow: auto; flex: 1 1 140px; min-height: 120px; border-top: 1px solid var(--line); }
+  body.noreport .view {
+    grid-template-rows: auto auto minmax(320px, 1fr) auto auto;
+  }
+  body.noreport .report { display: none; }
+  #filters[hidden] { display: none; }
+  #list button {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) 88px auto;
+    gap: 6px;
+    align-items: center;
+    text-align: left;
+    padding: 6px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  #list button.on { background: #f3ead2; }
+  #list .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .tag { font-size: 11px; font-weight: 600; }
+  .tag.bleed { color: var(--bleed); }
+  .tag.ctrl { color: var(--control); }
+  .call.bad { color: var(--bad); font-weight: 650; }
+  .view {
+    display: grid;
+    grid-template-rows: auto auto minmax(460px, 1fr) auto auto minmax(72px, 12vh);
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: auto;
+    padding: 8px 12px 8px;
+    gap: 6px;
+  }
+  .who { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .who h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .who p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px 9px;
+  }
+  .card .k { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .card .row { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 13px; }
+  .card .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card .calltag { font-weight: 650; }
+  .phases {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    min-height: 0;
+  }
+  .phase:first-child { grid-row: 1 / span 2; }
+  .phase { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .phase .name { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .boxkey {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 2px solid;
+    margin: 0 4px 0 10px;
+    vertical-align: -1px;
+  }
+  .boxkey.det { border-color: #5ee7ff; }
+  .boxkey.gt { border-color: #7cff6b; }
+  .frame {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: var(--well);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .frame .box {
+    position: relative;
+    height: 100%;
+    max-height: 100%;
+    aspect-ratio: 1;
+    max-width: 100%;
+  }
+  .frame img, .frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .frame img { object-fit: fill; background: #000; }
+  .frame img.wait { opacity: 0.4; }
+  .frame svg { pointer-events: none; }
+  #svgV g.off { display: none; }
+  .frame .miss {
+    display: none;
+    color: #c8c4bc;
+    font-size: 13px;
+    position: absolute;
+  }
+  .frame.missing .miss { display: block; }
+  .frame.missing img, .frame.missing svg { visibility: hidden; }
+  .transport { display: flex; align-items: center; gap: 8px; }
+  #zslider { flex: 1; }
+  .zlab { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 118px; }
+  .transport button.on { background: var(--ink); color: white; border-color: var(--ink); }
+  .profile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .scale { display: flex; gap: 4px; }
+  .readout {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr 1fr;
+    gap: 8px;
+    font-size: 13px;
+    max-height: 108px;
+    overflow: auto;
+    align-items: start;
+  }
+  .report {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px 12px 12px;
+  }
+  .report h3 {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    position: sticky;
+    top: 0;
+    background: var(--card);
+    padding-bottom: 4px;
+  }
+  .report pre {
+    margin: 0;
+    white-space: pre-wrap;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .readout .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .readout .k { color: var(--muted); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip.on { border-color: var(--ink); }
+  .chip.drive { border-color: var(--gold); color: var(--gold); }
+  #tip {
+    position: fixed;
+    z-index: 5;
+    background: var(--ink);
+    color: #f6f4ef;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    pointer-events: none;
+    max-width: 260px;
+  }
+  #tip b { font-weight: 600; }
+  .foot { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="pageTitle">GI bleed scores</h1>
+  <p class="sub" id="pageSub">Loading the cohort.</p>
+</header>
+<main>
+  <section class="side">
+    <div class="plots">
+      <div class="legend" id="legend">
+        <span id="legBleed" hidden><i class="swatch" style="background:var(--bleed)"></i>Bleed</span>
+        <span id="legControl" hidden><i class="swatch" style="background:var(--control)"></i>Control</span>
+        <span id="legStudy"><i class="swatch" style="background:#3c6e8f"></i>Study</span>
+        <span><i class="swatch" style="background:var(--gold)"></i>Selected</span>
+      </div>
+      <div class="plot-block">
+        <h2>Rescaled rank</h2>
+        <canvas id="rank" class="scatter"></canvas>
+        <p class="cap" id="capRank">Rank 1 is the lowest study in this file. The highest rank is the top of the cohort.</p>
+      </div>
+      <div class="plot-block">
+        <h2>Raw score</h2>
+        <canvas id="raw" class="scatter"></canvas>
+        <p class="cap" id="capRaw">Each point is one study. MaxViT often sits near 1.0, so nearby studies overlap.</p>
+      </div>
+    </div>
+    <div class="filters" id="filters"></div>
+    <input id="q" type="search" placeholder="Study id or accession" autocomplete="off"/>
+    <p id="count"></p>
+    <div id="list"></div>
+  </section>
+  <section class="view" id="view">
+    <div class="who">
+      <div>
+        <h2 id="title">Loading</h2>
+        <p id="driver"></p>
+      </div>
+      <p class="foot" id="keys">Wheel or ← → moves one slice. [ ] jumps 10. Home opens the driving slice. ↑ ↓ changes study. B toggles detector boxes.</p>
+    </div>
+    <div class="cards" id="cards"></div>
+    <div class="phases" id="phases">
+      <div class="phase">
+        <div class="name">Venous <i class="boxkey det"></i>detector</div>
+        <div class="frame" id="frameV"><div class="box"><img id="imgV" alt="Venous slice"/><svg id="svgV" viewBox="0 0 512 512" preserveAspectRatio="none"><g id="layerDet"></g></svg><span class="miss">Slice file missing</span></div></div>
+      </div>
+      <div class="phase">
+        <div class="name">Non-contrast</div>
+        <div class="frame" id="frameN"><div class="box"><img id="imgN" alt="Non-contrast slice"/><span class="miss">Slice file missing</span></div></div>
+      </div>
+      <div class="phase">
+        <div class="name">Arterial</div>
+        <div class="frame" id="frameA"><div class="box"><img id="imgA" alt="Arterial slice"/><span class="miss">Slice file missing</span></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="transport">
+        <button type="button" id="boxes" class="on" aria-pressed="true">Boxes</button>
+        <button type="button" id="toDrive">Driving slice</button>
+        <button type="button" id="prevScored">Previous scored</button>
+        <button type="button" id="nextScored">Next scored</button>
+        <button type="button" id="play">Play</button>
+        <input id="zslider" type="range" min="0" max="1" value="0"/>
+        <span class="zlab" id="zlab">z 0</span>
+      </div>
+      <div class="profile-head">
+        <span class="k" style="color:var(--muted);font-size:12px">Slice scores along the scan. Green band marks GI slices that enter the patient score.</span>
+        <div class="scale">
+          <button type="button" id="scaleRaw">Score</button>
+          <button type="button" id="scaleSpread" class="on">Rescaled</button>
+        </div>
+      </div>
+      <canvas id="profile" class="profile"></canvas>
+    </div>
+    <div class="readout">
+      <div class="panel" id="sliceNow"></div>
+      <div class="panel">
+        <div class="k">Detector slices in the top-10 mean</div>
+        <div class="chips" id="chipsD"></div>
+      </div>
+      <div class="panel">
+        <div class="k">MaxViT slices in the noisy-OR</div>
+        <div class="chips" id="chipsM"></div>
+      </div>
+    </div>
+    <section class="report" id="report">
+      <h3 id="reportTitle">Full report</h3>
+      <pre id="reportBody"></pre>
+    </section>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script>
+function filterDefs() {
+  if (CAT && CAT.meta.labeled) {
+    return [["all", "All"], ["bleed", "Bleed"], ["control", "Control"]];
+  }
+  return [["all", "All"]];
+}
+
+let CAT = null;
+let bySid = new Map();
+let selected = null;
+let filter = "all";
+let query = "";
+let z = 0;
+let scaleMode = "spread";
+let token = 0;
+let timer = null;
+let dragging = false;
+
+const rawCanvas = document.getElementById("raw");
+const rankCanvas = document.getElementById("rank");
+const profile = document.getElementById("profile");
+const tip = document.getElementById("tip");
+
+function spread(s) {
+  const p = Math.min(Math.max(Number(s), 0), 1 - 1e-12);
+  return -Math.log10(1 - p);
+}
+function fmtScore(s) {
+  if (s == null || Number.isNaN(Number(s))) return "—";
+  const x = Number(s);
+  if (x >= 0.999) {
+    const gap = Math.max(0, 1 - x);
+    if (gap < 1e-4) return "1 − " + gap.toExponential(1);
+  }
+  return x.toFixed(3);
+}
+function fmtSpread(s) {
+  if (s == null) return "—";
+  const v = spread(s);
+  if (v >= 6) return v.toFixed(1) + " (≥6 on the plot)";
+  return v.toFixed(2);
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function current() { return bySid.get(selected); }
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+function match(p, useQuery) {
+  if (useQuery && query) {
+    const hay = (p.subject + " " + p.acc + " " + p.sid).toLowerCase();
+    if (!hay.includes(query)) return false;
+  }
+  if (filter === "bleed") return p.y === 1;
+  if (filter === "control") return p.y === 0;
+  return true;
+}
+
+function fit(canvas) {
+  const r = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w < 2 || h < 2) return null;
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+    canvas.width = Math.round(w * r);
+    canvas.height = Math.round(h * r);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return { ctx, w, h };
+}
+
+function drawScatter(canvas, mode) {
+  const box = fit(canvas);
+  if (!box) return;
+  const { ctx, w, h } = box;
+  const m = { l: 48, r: 12, t: 10, b: 32 };
+  const pw = w - m.l - m.r;
+  const ph = h - m.t - m.b;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  const raw = mode === "raw";
+  const n = CAT.meta.n;
+  const xmin = raw ? -0.02 : 0;
+  const xmax = raw ? 1.02 : n + 1;
+  const ymin = xmin;
+  const ymax = xmax;
+  const xOf = raw ? (p) => p.s_det : (p) => p.rank_d;
+  const yOf = raw ? (p) => p.s_max : (p) => p.rank_m;
+  const X = (x) => m.l + ((x - xmin) / (xmax - xmin)) * pw;
+  const Y = (y) => m.t + (1 - (y - ymin) / (ymax - ymin)) * ph;
+  ctx.strokeStyle = "#eeeae4";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let t = 0; t <= 4; t++) {
+    const g = raw ? t / 4 : (t / 4) * n;
+    ctx.moveTo(X(g), m.t);
+    ctx.lineTo(X(g), m.t + ph);
+    ctx.moveTo(m.l, Y(g));
+    ctx.lineTo(m.l + pw, Y(g));
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "#1c1b19";
+  ctx.strokeRect(m.l, m.t, pw, ph);
+
+  const thr = CAT.meta.thr;
+  if (thr) {
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    if (raw) {
+      ctx.strokeStyle = "#0072b2";
+      ctx.beginPath();
+      ctx.moveTo(X(thr.detector), m.t);
+      ctx.lineTo(X(thr.detector), m.t + ph);
+      ctx.stroke();
+      ctx.strokeStyle = "#d55e00";
+      ctx.beginPath();
+      ctx.moveTo(m.l, Y(thr.maxvit));
+      ctx.lineTo(m.l + pw, Y(thr.maxvit));
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#009e73";
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i <= 240; i++) {
+        const x = ((n + 1) * i) / 240;
+        const y = (thr.blend - 0.6 * x) / 0.4;
+        if (y < 0 || y > n + 1) { pen = false; continue; }
+        if (!pen) ctx.moveTo(X(x), Y(y));
+        else ctx.lineTo(X(x), Y(y));
+        pen = true;
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const hits = [];
+  for (const p of CAT.patients) {
+    const vis = match(p, true);
+    const px = X(xOf(p));
+    const py = Y(yOf(p));
+    ctx.beginPath();
+    ctx.globalAlpha = vis ? 0.95 : 0.12;
+    ctx.fillStyle = p.y === 1 ? "#d55e00" : p.y === 0 ? "#0072b2" : "#3c6e8f";
+    ctx.arc(px, py, p.sid === selected ? 6.5 : 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    if (p.call_b === 1) {
+      ctx.lineWidth = 1.15;
+      ctx.strokeStyle = "#1c1b19";
+      ctx.stroke();
+    }
+    if (p.sid === selected) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#8a6a12";
+      ctx.stroke();
+    }
+    hits.push({ sid: p.sid, x: px, y: py, vis });
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#5f5b55";
+  ctx.font = "11px ui-sans-serif, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(raw ? "Detector score" : "Detector rank", m.l + pw / 2, h - 6);
+  ctx.save();
+  ctx.translate(14, m.t + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(raw ? "MaxViT score" : "MaxViT rank", 0, 0);
+  ctx.restore();
+  canvas._hits = hits;
+}
+
+function nearest(canvas, e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  let best = null;
+  let bd = 12;
+  for (const h of canvas._hits || []) {
+    if (!h.vis) continue;
+    const d = Math.hypot(h.x - x, h.y - y);
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best;
+}
+
+function hoverTip(p) {
+  const n = CAT.meta.n;
+  const kind = p.y === 1 ? "Bleed" : p.y === 0 ? "Control" : "Study";
+  return `<b>${esc(p.subject)}</b> ${esc(p.acc)}<br>${kind}<br>` +
+    `MaxViT ${fmtScore(p.s_max)} · rank ${p.rank_m}/${n}<br>` +
+    `Detector ${fmtScore(p.s_det)} · rank ${p.rank_d}/${n}<br>` +
+    `Blend ${p.s_blend.toFixed(1)} · rescaled ${(p.rescale_b).toFixed(2)}`;
+}
+
+function bindScatter(canvas) {
+  canvas.addEventListener("mousemove", (e) => {
+    const hit = nearest(canvas, e);
+    canvas.style.cursor = hit ? "pointer" : "crosshair";
+    if (!hit) { tip.hidden = true; return; }
+    tip.hidden = false;
+    tip.innerHTML = hoverTip(bySid.get(hit.sid));
+    const left = Math.min(e.clientX + 14, window.innerWidth - 280);
+    const top = Math.min(e.clientY + 14, window.innerHeight - 120);
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  });
+  canvas.addEventListener("mouseleave", () => { tip.hidden = true; });
+  canvas.addEventListener("click", (e) => {
+    const hit = nearest(canvas, e);
+    if (hit) select(hit.sid);
+  });
+}
+
+function drawProfile() {
+  const box = fit(profile);
+  const p = current();
+  if (!box || !p) return;
+  const { ctx, w, h } = box;
+  const m = { l: 44, r: 10, t: 8, b: 26 };
+  const pw = w - m.l - m.r;
+  const ph = h - m.t - m.b;
+  profile._geom = { l: m.l, pw, nz: p.nz };
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  const spreadMode = scaleMode === "spread";
+  const ymax = spreadMode ? 6 : 1;
+  const X = (zz) => m.l + (p.nz <= 1 ? pw / 2 : (zz / (p.nz - 1)) * pw);
+  const Y = (v) => m.t + (1 - v / ymax) * ph;
+  const gi = new Set(p.gi);
+  if (gi.size) {
+    ctx.fillStyle = "rgba(0, 158, 115, 0.13)";
+    const bw = Math.max(pw / Math.max(p.nz, 1), 1);
+    for (const gz of p.gi) ctx.fillRect(X(gz) - bw / 2, m.t, bw, ph);
+  }
+  ctx.strokeStyle = "#1c1b19";
+  ctx.strokeRect(m.l, m.t, pw, ph);
+  ctx.fillStyle = "#5f5b55";
+  ctx.font = "11px ui-sans-serif, system-ui, sans-serif";
+  ctx.textAlign = "right";
+  const ticks = spreadMode ? [0, 2, 4, 6] : [0, 0.5, 1];
+  for (const t of ticks) {
+    ctx.fillText(String(t), m.l - 4, Y(t) + 3);
+    ctx.strokeStyle = "#eeeae4";
+    ctx.beginPath();
+    ctx.moveTo(m.l, Y(t));
+    ctx.lineTo(m.l + pw, Y(t));
+    ctx.stroke();
+  }
+
+  function stroke(key, color) {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    let pen = false;
+    let prev = null;
+    p.z.forEach((zz, i) => {
+      const s = p[key][i];
+      if (s == null) { pen = false; return; }
+      const yv = spreadMode ? Math.min(spread(s), 6) : s;
+      const x = X(zz);
+      const y = Y(yv);
+      if (!pen || (prev != null && zz - prev > 1)) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      pen = true;
+      prev = zz;
+    });
+    ctx.stroke();
+  }
+  stroke("d", "#0072b2");
+  stroke("p", "#d55e00");
+
+  function dots(list, color) {
+    ctx.fillStyle = color;
+    for (const pair of list) {
+      ctx.beginPath();
+      ctx.arc(X(pair[0]), Y(spreadMode ? Math.min(spread(pair[1]), 6) : pair[1]), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  dots(p.top_d, "#0072b2");
+  dots(p.top_m, "#d55e00");
+
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = "#8a6a12";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(X(p.drive_z), m.t);
+  ctx.lineTo(X(p.drive_z), m.t + ph);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#1c1b19";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(X(z), m.t);
+  ctx.lineTo(X(z), m.t + ph);
+  ctx.stroke();
+
+  ctx.fillStyle = "#5f5b55";
+  ctx.textAlign = "center";
+  ctx.fillText("Slice index", m.l + pw / 2, h - 4);
+  ctx.textAlign = "left";
+  ctx.fillText(spreadMode ? "Spread, cap 6" : "Score", m.l + 4, m.t + 12);
+}
+
+function zFromProfile(e) {
+  const geom = profile._geom;
+  const p = current();
+  if (!geom || !p) return z;
+  const rect = profile.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  if (p.nz <= 1) return 0;
+  return clamp(Math.round(((x - geom.l) / geom.pw) * (p.nz - 1)), 0, p.nz - 1);
+}
+
+function giRank(p, zz, key) {
+  const gi = new Set(p.gi);
+  const rows = [];
+  p.z.forEach((az, i) => {
+    const s = p[key][i];
+    if (s == null) return;
+    if (gi.size && !gi.has(az)) return;
+    rows.push([az, s]);
+  });
+  rows.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  const i = rows.findIndex((t) => t[0] === zz);
+  if (i < 0) return null;
+  return { rank: i + 1, n: rows.length };
+}
+
+function sliceAt(p, zz) {
+  const i = p.z.indexOf(zz);
+  if (i < 0) return null;
+  return { d: p.d[i], p: p.p[i] };
+}
+
+function renderReadout() {
+  const p = current();
+  const el = document.getElementById("sliceNow");
+  const gi = new Set(p.gi);
+  const rec = sliceAt(p, z);
+  const where = [
+    "z " + z,
+    gi.has(z) ? "GI slice" : "outside the GI mask",
+    z === p.drive_z ? "driving slice" : "",
+  ].filter(Boolean).join(" · ");
+  if (!rec || (rec.d == null && rec.p == null)) {
+    el.innerHTML = `<div class="k">This slice</div><div style="margin-top:6px">${where}</div><div style="margin-top:4px;color:#5f5b55">Not scored. The slider still moves through the full scan.</div>`;
+    return;
+  }
+  const rd = giRank(p, z, "d");
+  const rm = giRank(p, z, "p");
+  const detLine = rec.d == null ? "Detector not scored" :
+    `Detector score <b>${fmtScore(rec.d)}</b> · spread <b>${fmtSpread(rec.d)}</b>` +
+    (rd ? ` · GI rank ${rd.rank}/${rd.n}` : "") +
+    (p.top_d.some((t) => t[0] === z) ? " · in the top-10 mean" : "");
+  const maxLine = rec.p == null ? "MaxViT not scored" :
+    `MaxViT score <b>${fmtScore(rec.p)}</b> · spread <b>${fmtSpread(rec.p)}</b>` +
+    (rm ? ` · GI rank ${rm.rank}/${rm.n}` : "") +
+    (p.top_m.some((t) => t[0] === z) ? " · in the noisy-OR" : "");
+  el.innerHTML = `<div class="k">This slice</div><div style="margin-top:6px">${where}</div>` +
+    `<div style="margin-top:4px">${detLine}</div><div style="margin-top:2px">${maxLine}</div>`;
+}
+
+function renderChips() {
+  const p = current();
+  function fill(id, list) {
+    const host = document.getElementById(id);
+    host.innerHTML = list.map((pair) => {
+      const cls = ["chip", pair[0] === z ? "on" : "", pair[0] === p.drive_z ? "drive" : ""].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" data-z="${pair[0]}">z ${pair[0]} · ${fmtScore(pair[1])} · ${fmtSpread(pair[1])}</button>`;
+    }).join("");
+  }
+  fill("chipsD", p.top_d);
+  fill("chipsM", p.top_m);
+}
+
+function showImages() {
+  const p = current();
+  const my = ++token;
+  const zz = z;
+  const frames = [
+    ["imgV", "frameV", "Venous"],
+    ["imgN", "frameN", "NonCon"],
+    ["imgA", "frameA", "Arterial"],
+  ];
+  for (const [imgId, frameId, phase] of frames) {
+    const img = document.getElementById(imgId);
+    const frame = document.getElementById(frameId);
+    img.classList.add("wait");
+    frame.classList.remove("missing");
+    img.onload = () => {
+      if (token !== my) return;
+      img.classList.remove("wait");
+    };
+    img.onerror = () => {
+      if (token !== my) return;
+      frame.classList.add("missing");
+    };
+    img.src = `/img/${encodeURIComponent(p.subject)}/${encodeURIComponent(p.acc)}/${zz}/${phase}.jpg`;
+  }
+  const cols = p.cols || 512;
+  const rows = p.rows || 512;
+  document.querySelectorAll(".frame .box").forEach((el) => {
+    el.style.aspectRatio = `${cols} / ${rows}`;
+  });
+  document.getElementById("svgV").setAttribute("viewBox", `0 0 ${cols} ${rows}`);
+  drawBoxes();
+}
+
+let showBoxes = localStorage.getItem("review-share-boxes") !== "off";
+
+function applyLayer(btnId, layerId, on) {
+  const btn = document.getElementById(btnId);
+  const layer = document.getElementById(layerId);
+  btn.classList.toggle("on", on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  layer.classList.toggle("off", !on);
+}
+
+function applyBoxes() {
+  applyLayer("boxes", "layerDet", showBoxes);
+}
+
+function toggleBoxes() {
+  showBoxes = !showBoxes;
+  localStorage.setItem("review-share-boxes", showBoxes ? "on" : "off");
+  applyBoxes();
+}
+
+function boxMark(b, stroke, label, dash) {
+  const x = b[0];
+  const y = b[1];
+  const w = Math.max(0, b[2] - b[0]);
+  const h = Math.max(0, b[3] - b[1]);
+  const extra = dash ? ' stroke-dasharray="4 3"' : "";
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${stroke}" stroke-width="2"${extra}/>` +
+    `<text x="${x + 2}" y="${Math.max(12, y - 4)}" fill="${stroke}" font-size="14" font-family="ui-sans-serif, system-ui">${label}</text>`;
+}
+
+function drawBoxes() {
+  const p = current();
+  const det = (p.boxes && p.boxes[String(z)]) || [];
+  document.getElementById("layerDet").innerHTML = det.map((b) => {
+    const dim = b[4] < 0.1;
+    return boxMark(b, dim ? "#9ad7e6" : "#5ee7ff", Number(b[4]).toFixed(2), dim);
+  }).join("");
+}
+
+function setZ(next) {
+  const p = current();
+  if (!p) return;
+  z = clamp(Number(next) || 0, 0, p.nz - 1);
+  const slider = document.getElementById("zslider");
+  slider.max = String(p.nz - 1);
+  slider.value = String(z);
+  const gi = new Set(p.gi);
+  document.getElementById("zlab").textContent = `z ${z} / ${p.nz - 1}` + (gi.has(z) ? " · GI" : "");
+  drawProfile();
+  renderReadout();
+  renderChips();
+  scheduleImages();
+}
+
+let loadTimer = null;
+function scheduleImages() {
+  clearTimeout(loadTimer);
+  loadTimer = setTimeout(showImages, 60);
+}
+
+function renderPatient() {
+  const p = current();
+  const n = CAT.meta.n;
+  const truth = p.y === 1 ? "Bleed" : p.y === 0 ? "Control" : "";
+  document.getElementById("title").textContent = truth
+    ? `${p.subject} · ${p.acc} · ${truth}`
+    : `${p.subject} · ${p.acc}`;
+  const who = p.driver === "detector" ? "detector" : "MaxViT";
+  const part = p.driver === "detector" ? p.part_d : p.part_m;
+  const peak = p.drive_z;
+  document.getElementById("driver").textContent =
+    `Blend score ${p.s_blend.toFixed(1)} (rescaled ${p.rescale_b.toFixed(2)} of ${n}). ` +
+    `The ${who} supplies ${part.toFixed(1)} of that rank mix, so the scan opens on its peak GI slice, z ${peak}.`;
+
+  function card(name, score, rankLine) {
+    return `<div class="card"><div class="k">${name}</div>` +
+      `<div class="row"><span>Score</span><b>${score}</b></div>` +
+      `<div class="row"><span>Rescaled</span><b>${rankLine}</b></div></div>`;
+  }
+  document.getElementById("cards").innerHTML =
+    card("MaxViT noisy-OR 8", fmtScore(p.s_max), `rank ${p.rank_m}/${n} · ${p.rescale_m.toFixed(2)}`) +
+    card("Detector top-10 mean", fmtScore(p.s_det), `rank ${p.rank_d}/${n} · ${p.rescale_d.toFixed(2)}`) +
+    card("Blend 40 / 60 rank", p.s_blend.toFixed(1), `${p.rescale_b.toFixed(2)} of ${n}`);
+  document.getElementById("zslider").max = String(p.nz - 1);
+  document.getElementById("reportTitle").textContent = `Full report · ${p.acc}`;
+  document.getElementById("reportBody").textContent = p.report || "No report was provided for this accession.";
+  document.getElementById("report").scrollTop = 0;
+}
+
+function visiblePatients() {
+  return CAT.patients.filter((p) => match(p, true)).sort((a, b) => b.s_blend - a.s_blend || a.sid.localeCompare(b.sid));
+}
+
+function renderList() {
+  const rows = visiblePatients();
+  document.getElementById("count").textContent = `${rows.length} exams`;
+  document.getElementById("list").innerHTML = rows.map((p) => {
+    const mid = p.y === 1
+      ? `<span class="tag bleed">Bleed</span>`
+      : p.y === 0
+        ? `<span class="tag ctrl">Control</span>`
+        : `<span class="num">${esc(p.acc)}</span>`;
+    return `<button type="button" data-sid="${esc(p.sid)}" class="${p.sid === selected ? "on" : ""}">` +
+      `<span>${esc(p.subject)}</span>` +
+      mid +
+      `<span class="num">${p.s_blend.toFixed(1)}</span></button>`;
+  }).join("");
+  const row = document.querySelector(`#list [data-sid="${CSS.escape(selected)}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
+}
+
+function renderFilters() {
+  const host = document.getElementById("filters");
+  const defs = filterDefs();
+  host.hidden = defs.length < 2;
+  host.innerHTML = defs.map(([id, label]) => {
+    const n = CAT.patients.filter((p) => {
+      const prev = filter;
+      filter = id;
+      const ok = match(p, false);
+      filter = prev;
+      return ok;
+    }).length;
+    return `<button type="button" data-filter="${id}" class="${filter === id ? "on" : ""}">${label} ${n}</button>`;
+  }).join("");
+}
+
+function drawAll() {
+  drawScatter(rawCanvas, "raw");
+  drawScatter(rankCanvas, "rank");
+  drawProfile();
+}
+
+function select(sid, keepZ) {
+  stopPlay();
+  selected = sid;
+  const p = current();
+  renderFilters();
+  renderList();
+  renderPatient();
+  drawAll();
+  setZ(keepZ ? z : p.drive_z);
+}
+
+function stepPatient(dir) {
+  const rows = visiblePatients();
+  const i = rows.findIndex((p) => p.sid === selected);
+  const n = rows[i + dir];
+  if (n) select(n.sid);
+}
+
+function stepScored(dir) {
+  const p = current();
+  if (!p) return;
+  if (dir > 0) {
+    const n = p.z.find((v) => v > z);
+    if (n != null) setZ(n);
+  } else {
+    let prev = null;
+    for (const v of p.z) if (v < z) prev = v;
+    if (prev != null) setZ(prev);
+  }
+}
+
+function stopPlay() {
+  if (timer) clearInterval(timer);
+  timer = null;
+  document.getElementById("play").classList.remove("on");
+  document.getElementById("play").textContent = "Play";
+}
+
+document.getElementById("filters").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-filter]");
+  if (!btn) return;
+  filter = btn.dataset.filter;
+  renderFilters();
+  renderList();
+  drawAll();
+});
+document.getElementById("q").addEventListener("input", (e) => {
+  query = e.target.value.trim().toLowerCase();
+  renderList();
+  drawAll();
+});
+document.getElementById("list").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-sid]");
+  if (btn) select(btn.dataset.sid);
+});
+document.getElementById("zslider").addEventListener("input", (e) => setZ(Number(e.target.value)));
+document.getElementById("boxes").addEventListener("click", toggleBoxes);
+document.getElementById("toDrive").addEventListener("click", () => setZ(current().drive_z));
+document.getElementById("prevScored").addEventListener("click", () => stepScored(-1));
+document.getElementById("nextScored").addEventListener("click", () => stepScored(1));
+document.getElementById("play").addEventListener("click", () => {
+  if (timer) { stopPlay(); return; }
+  const btn = document.getElementById("play");
+  btn.classList.add("on");
+  btn.textContent = "Pause";
+  timer = setInterval(() => {
+    const p = current();
+    if (!p || z >= p.nz - 1) { stopPlay(); return; }
+    setZ(z + 1);
+  }, 160);
+});
+document.getElementById("scaleRaw").addEventListener("click", () => {
+  scaleMode = "raw";
+  document.getElementById("scaleRaw").classList.add("on");
+  document.getElementById("scaleSpread").classList.remove("on");
+  drawProfile();
+});
+document.getElementById("scaleSpread").addEventListener("click", () => {
+  scaleMode = "spread";
+  document.getElementById("scaleSpread").classList.add("on");
+  document.getElementById("scaleRaw").classList.remove("on");
+  drawProfile();
+});
+document.getElementById("chipsD").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-z]");
+  if (btn) setZ(Number(btn.dataset.z));
+});
+document.getElementById("chipsM").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-z]");
+  if (btn) setZ(Number(btn.dataset.z));
+});
+profile.addEventListener("mousedown", (e) => { dragging = true; setZ(zFromProfile(e)); });
+window.addEventListener("mousemove", (e) => { if (dragging) setZ(zFromProfile(e)); });
+window.addEventListener("mouseup", () => { dragging = false; });
+document.getElementById("view").addEventListener("wheel", (e) => {
+  if (e.target.closest("input")) return;
+  e.preventDefault();
+  setZ(z + (e.deltaY > 0 ? 1 : -1));
+}, { passive: false });
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea")) return;
+  if (!current()) return;
+  if (e.key === "ArrowRight") { setZ(z + 1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { setZ(z - 1); e.preventDefault(); }
+  else if (e.key === "ArrowDown") { stepPatient(1); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { stepPatient(-1); e.preventDefault(); }
+  else if (e.key === "Home") { setZ(current().drive_z); e.preventDefault(); }
+  else if (e.key === "]") setZ(z + 10);
+  else if (e.key === "[") setZ(z - 10);
+  else if (e.key === "b" || e.key === "B") toggleBoxes();
+});
+applyBoxes();
+window.addEventListener("resize", drawAll);
+bindScatter(rawCanvas);
+bindScatter(rankCanvas);
+
+fetch("/api/catalog").then((r) => r.json()).then((cat) => {
+  CAT = cat;
+  const n = cat.meta.n;
+  document.body.classList.toggle("noreport", !cat.meta.has_reports);
+  const unlabeled = cat.patients.some((p) => p.y !== 0 && p.y !== 1);
+  document.getElementById("legBleed").hidden = !cat.meta.labeled;
+  document.getElementById("legControl").hidden = !cat.meta.labeled;
+  document.getElementById("legStudy").hidden = !unlabeled;
+  document.getElementById("pageTitle").textContent = `GI bleed scores, ${n} ${n === 1 ? "study" : "studies"}`;
+  document.getElementById("pageSub").textContent =
+    "Click a point to open the registered scan. Detector score is the mean of the highest 10 GI-slice scores. " +
+    "MaxViT is the noisy-OR of the highest 8 GI-slice probabilities. The blend is 0.4 times the MaxViT rank " +
+    "plus 0.6 times the detector rank. Patient rescale is the cohort rank. Slice rescale is −log10(1 − score), " +
+    "so 0.9, 0.99, and 0.999 read as 1, 2, and 3.";
+  document.getElementById("capRank").textContent =
+    `Rank 1 is the lowest of ${n} studies and rank ${n} is the highest.`;
+  bySid = new Map(cat.patients.map((p) => [p.sid, p]));
+  const first = [...cat.patients].sort((a, b) => b.s_blend - a.s_blend)[0];
+  select(first.sid);
+}).catch((err) => {
+  document.getElementById("title").textContent = "Could not load scores";
+  document.getElementById("driver").textContent = String(err);
+});
+</script>
+</body>
+</html>

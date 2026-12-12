@@ -8,9 +8,16 @@ The volumes are not resampled to 1 mm. Preprocessing keeps each study on the acq
 preprocessing/   register, segment, export slices, GI occupancy, optional volume cache
 inference/       MaxViT and detector slice scores
 aggregation/     one score per study
+review/          browser dashboard for those scores
 ```
 
-Run them in that order. Each subfolder has its own README and requirements.
+Run preprocessing, inference, and aggregation in that order. Review is optional and does not need a GPU. Each subfolder has its own README and requirements.
+
+To look at the scored studies:
+
+```bash
+python review/review.py --results /data/site/results --data /data/site/preprocessed
+```
 
 ## Patient score
 
