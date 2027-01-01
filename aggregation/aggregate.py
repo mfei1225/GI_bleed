@@ -1,10 +1,13 @@
 """Turn GI slice scores into one score per study.
 
-    python aggregate.py --results /data/site/results --gi gi_occupancy.json
+    python aggregate.py --results /data/site/results --gi gi_occupancy.json --cap 33
 
 Only slices listed in gi_occupancy.json are used. A slice is GI when colon,
 small bowel, duodenum, stomach, or esophagus has at least 50 voxels. A
-subject missing from that file keeps every slice.
+subject missing from that file keeps every slice. `--cap` keeps the same
+number of evenly spaced GI slices in every study. Use one cap for bleeds
+and controls. The locked comparison used 33, the smallest GI count in that
+test set.
 
 MaxViT is the noisy-OR of the top 8 GI slice probabilities. The detector
 score is the mean of the 10 highest GI slice scores. The blend is 0.4 times
@@ -44,6 +47,14 @@ def _ranks(values: list[float]) -> np.ndarray:
     return out
 
 
+def _cap_rows(rows: list, cap: int) -> list:
+    rows = sorted(rows)
+    if cap and len(rows) > cap:
+        idx = np.linspace(0, len(rows) - 1, cap).round().astype(int)
+        rows = [rows[i] for i in idx]
+    return rows
+
+
 def _gi_z(path: Path) -> dict[str, set[int]]:
     raw = json.loads(path.read_text())
     out = {}
@@ -59,7 +70,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--results", required=True, help="Folder written by inference")
     p.add_argument("--gi", required=True, help="gi_occupancy.json from preprocessing")
+    p.add_argument("--cap", type=int, default=0, help="Same number of GI slices in every study. 0 keeps every GI slice.")
     args = p.parse_args()
+    if args.cap < 0 or args.cap == 1:
+        raise SystemExit("--cap must be 0 or at least 2")
 
     results = Path(args.results)
     slices_path = results / "slices.csv"
@@ -82,6 +96,8 @@ def main():
             if row.get("nz"):
                 rec["nz"] = row["nz"]
             rec["rows"].append((z, float(row["maxvit_prob"]), float(row["detector_score"])))
+    for rec in studies.values():
+        rec["rows"] = _cap_rows(rec["rows"], args.cap)
     studies = {key: rec for key, rec in studies.items() if rec["rows"]}
     if not studies:
         raise SystemExit(f"No GI slices in {slices_path}")

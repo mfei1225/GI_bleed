@@ -6,7 +6,8 @@ Browser page for a finished scoring run. It reads the CSVs the models already wr
 pip install -r requirements.txt
 python review.py \
   --results /data/site/results \
-  --data /data/site/preprocessed
+  --data /data/site/preprocessed \
+  --cap 33
 ```
 
 Open the URL it prints. Default address is `127.0.0.1` port `8765`. From another computer, add `--host 0.0.0.0`.

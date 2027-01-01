@@ -23,6 +23,8 @@ import numpy as np
 import pydicom
 import SimpleITK as sitk
 
+from cache_volumes import _pad_square, _window_u8
+
 PHASES = ("Venous", "NonCon", "Arterial")
 
 
@@ -31,7 +33,41 @@ def _grid(img):
         tuple(int(x) for x in img.GetSize()),
         tuple(round(float(x), 4) for x in img.GetSpacing()),
         tuple(round(float(x), 3) for x in img.GetOrigin()),
+        tuple(round(float(x), 5) for x in img.GetDirection()),
     )
+
+
+def check_pixels(out, sid, acc, phase, image, errors):
+    """Catch stale or swapped exports, including caches left after re-registration."""
+    import cv2
+
+    path = out / "volcache" / "s512" / sid / acc / f"{phase}.npy"
+    nz = image.GetSize()[2]
+    vol = None
+    if (out / "volcache" / "s512").is_dir():
+        if not path.is_file():
+            errors.append(f"{sid}: missing 512 cache for {phase}")
+        else:
+            vol = np.load(path, mmap_mode="r")
+            if vol.shape != (nz, 512, 512) or vol.dtype != np.uint8:
+                errors.append(f"{sid}: invalid 512 cache for {phase}")
+                return
+    for z in {0, nz // 2, nz - 1}:
+        dcm = out / "slices" / sid / acc / phase / f"{z:04d}.dcm"
+        if not dcm.is_file():
+            errors.append(f"{sid}: missing {phase} slice {z}")
+            continue
+        ds = pydicom.dcmread(dcm)
+        pixels = (ds.pixel_array.astype(np.float32) * float(getattr(ds, "RescaleSlope", 1))
+                  + float(getattr(ds, "RescaleIntercept", 0)))
+        if z == nz // 2 and np.ptp(pixels) == 0:
+            errors.append(f"{sid}: {phase} central slice is constant")
+        if not np.array_equal(pixels, sitk.GetArrayViewFromImage(image)[z]):
+            errors.append(f"{sid}: {phase} slice {z} differs from NIfTI")
+        if vol is not None:
+            expected = cv2.resize(_pad_square(_window_u8(pixels)), (512, 512))
+            if not np.allclose(vol[z], expected, atol=1):
+                errors.append(f"{sid}: {phase} cache differs from windowed slice {z}")
 
 
 def check_out(out: Path) -> list[str]:
@@ -59,6 +95,10 @@ def check_out(out: Path) -> list[str]:
             errors.append(f"{subj.name}: a phase has no source scan in index.json")
         if len(set(chosen)) < 3:
             errors.append(f"{subj.name}: phases do not come from three different series {chosen}")
+        for ph in PHASES:
+            actual = (idx.get("slot_phases") or {}).get(ph)
+            if actual != ph and not (ph == "Venous" and actual == "Delayed"):
+                errors.append(f"{subj.name}: unexpected source phase {actual} for {ph}")
 
         vols = {}
         for ph in PHASES:
@@ -66,9 +106,13 @@ def check_out(out: Path) -> list[str]:
             if not path.is_file():
                 errors.append(f"{subj.name}: missing {path.name}")
                 continue
-            img = sitk.ReadImage(str(path))
+            try:
+                img = sitk.ReadImage(str(path))
+            except RuntimeError:
+                errors.append(f"{subj.name}: unreadable {path.name}")
+                continue
             vols[ph] = img
-            arr = sitk.GetArrayFromImage(img)
+            arr = sitk.GetArrayViewFromImage(img)
             # Air is negative after rescale. A volume with no negatives was stored
             # without the intercept. Metal and contrast can sit well above 4000.
             if arr.size == 0 or int(arr.min()) > -200 or int(arr.max()) > 40000:
@@ -91,6 +135,11 @@ def check_out(out: Path) -> list[str]:
             ipp = json.loads(ipp_path.read_text())
             if int(ipp.get("nz", -1)) != nz or len(ipp.get("axial_positions_mm") or []) != nz:
                 errors.append(f"{subj.name}: ipp_map nz does not match the NIfTI ({nz})")
+            else:
+                delta = np.diff(np.asarray(ipp["axial_positions_mm"], dtype=float))
+                if (not (np.all(delta > 0) or np.all(delta < 0))
+                        or not np.allclose(abs(delta), vols["Venous"].GetSpacing()[2], atol=1e-3)):
+                    errors.append(f"{subj.name}: inconsistent slice positions")
         for ph in PHASES:
             dcm_dir = acc_sl / ph
             names = sorted(dcm_dir.glob("*.dcm")) if dcm_dir.is_dir() else []
@@ -102,6 +151,7 @@ def check_out(out: Path) -> list[str]:
             intercept = float(getattr(ds, "RescaleIntercept", 0))
             if abs(slope - 1.0) > 1e-6 or abs(intercept) > 1e-6:
                 errors.append(f"{subj.name} {ph}: RescaleSlope={slope} RescaleIntercept={intercept}")
+            check_pixels(out, subj.name, acc, ph, vols[ph], errors)
 
         cache_root = out / "volcache"
         if cache_root.is_dir():
@@ -109,7 +159,7 @@ def check_out(out: Path) -> list[str]:
                 vol = np.load(npy, mmap_mode="r")
                 if vol.ndim != 3 or vol.shape[0] != nz or vol.dtype != np.uint8:
                     errors.append(f"{subj.name}: cache {npy.name} shape={vol.shape} dtype={vol.dtype}")
-                if vol.shape[1] != vol.shape[2]:
+                elif vol.shape[1] != vol.shape[2]:
                     errors.append(f"{subj.name}: cache {npy.name} is not square")
 
     seg = out / "seg"

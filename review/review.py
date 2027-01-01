@@ -64,6 +64,14 @@ def _noisy_or(scores: list[float]) -> float:
     return float(1.0 - np.prod(1.0 - s))
 
 
+def _cap_rows(rows: list, cap: int) -> list:
+    rows = sorted(rows)
+    if cap and len(rows) > cap:
+        idx = np.linspace(0, len(rows) - 1, cap).round().astype(int)
+        rows = [rows[i] for i in idx]
+    return rows
+
+
 def _topk_mean(scores: list[float], k: int = TOP_D) -> float:
     s = np.asarray(scores, dtype=np.float64)
     if s.size == 0:
@@ -271,6 +279,7 @@ def build_catalog(
     labels_path: Path | None,
     reports_path: Path | None,
     gi_path: Path | None,
+    cap: int = 0,
 ) -> dict:
     slices_path = results / "slices.csv"
     if not slices_path.is_file():
@@ -308,6 +317,7 @@ def build_catalog(
             gi = {z for z, _, _ in rows}
         gi_sets.append(gi)
         use = [row for row in rows if row[0] in gi] or list(rows)
+        use = _cap_rows(use, cap)
         computed_max.append(_noisy_or([m for _, m, _ in use if m is not None]))
         computed_det.append(_topk_mean([d for _, _, d in use if d is not None]))
 
@@ -550,6 +560,7 @@ def main() -> None:
     p.add_argument("--results", required=True, help="Folder with slices.csv, and boxes.csv and scores.csv if you have them")
     p.add_argument("--data", default="", help="Preprocessing folder (the one inference was given). Needed to show the scan.")
     p.add_argument("--gi", default="", help="gi_occupancy.json. Default: <data>/gi_occupancy.json. Ignored when scores.csv exists.")
+    p.add_argument("--cap", type=int, default=0, help="Same GI slice count used by aggregation. Ignored when scores.csv exists.")
     p.add_argument("--labels", default="", help="Optional CSV: Subject, label. 1 is bleed, 0 is control.")
     p.add_argument("--reports", default="", help="Optional CSV: Accession, report.")
     p.add_argument("--host", default="127.0.0.1")
@@ -574,6 +585,7 @@ def main() -> None:
         Path(args.labels) if args.labels else None,
         Path(args.reports) if args.reports else None,
         _find_gi(data, args.gi),
+        args.cap,
     )
     serve(catalog, slice_root(data), args.host, args.port)
 

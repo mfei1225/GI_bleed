@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +26,18 @@ from detector import OFFSETS, axial_mm, detect_batch, load_detector, load_phase_
 from model import load_bleed_model
 
 PHASES = ("Venous", "NonCon", "Arterial")
+
+
+def _manifest(maxvit, detector, stride, amp):
+    def digest(path):
+        sha = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha.update(chunk)
+        return sha.hexdigest()
+
+    return dict(phases=list(PHASES), offsets_mm=list(OFFSETS), stride=stride, amp=amp,
+                maxvit=[digest(p) for p in maxvit], detector=[digest(p) for p in detector])
 
 
 def _studies(data: Path) -> list[tuple[str, str]]:
@@ -167,6 +181,7 @@ def main():
     p.add_argument("--n-folds", type=int, default=0, help="First N checkpoints. 0 uses all")
     p.add_argument("--models", choices=("both", "maxvit", "detector"), default="both")
     p.add_argument("--amp", action=argparse.BooleanOptionalAction, default=True, help="fp16 on GPU")
+    p.add_argument("--expect-manifest", type=Path, help="Require an identical reference inference.json")
     args = p.parse_args()
     if args.batch < 1 or args.detector_batch < 1 or args.stride < 1 or args.n_folds < 0:
         raise SystemExit("--batch, --detector-batch, and --stride must be >= 1")
@@ -187,6 +202,9 @@ def main():
     run_detector = args.models in ("both", "detector")
     maxvit_ckpts = _checkpoints(weights / "maxvit", args.n_folds) if run_maxvit else []
     detector_ckpts = _checkpoints(weights / "detector", args.n_folds) if run_detector else []
+    manifest = _manifest(maxvit_ckpts, detector_ckpts, args.stride, args.amp and device.type == "cuda")
+    if args.expect_manifest and json.loads(args.expect_manifest.read_text()) != manifest:
+        raise SystemExit("Checkpoint hashes, phases, offsets, stride or precision differ from reference")
     print(
         f"[infer] {len(studies)} studies, device={device}, amp={args.amp and device.type == 'cuda'}, "
         f"stride={args.stride}, maxvit_batch={args.batch}, detector_batch={args.detector_batch}, "
@@ -226,8 +244,8 @@ def main():
                     "Accession": acc,
                     "nz": nz_of.get((sid, acc), 0),
                     "z": z,
-                    "maxvit_prob": f"{probs[z]:.6f}" if z in probs else "",
-                    "detector_score": f"{det[z]:.6f}" if z in det else "",
+                    "maxvit_prob": probs.get(z, ""),
+                    "detector_score": det.get(z, ""),
                 })
                 n_rows += 1
     with box_path.open("w", newline="") as f:
@@ -246,12 +264,13 @@ def main():
                 "z": box["z"],
                 "fold": box["fold"],
                 "label": box["label"],
-                "score": f"{box['score']:.6f}",
-                "x_min": f"{box['x_min']:.2f}",
-                "y_min": f"{box['y_min']:.2f}",
-                "x_max": f"{box['x_max']:.2f}",
-                "y_max": f"{box['y_max']:.2f}",
+                "score": box["score"],
+                "x_min": box["x_min"],
+                "y_min": box["y_min"],
+                "x_max": box["x_max"],
+                "y_max": box["y_max"],
             })
+    (out_dir / "inference.json").write_text(json.dumps(manifest, indent=2))
     print(f"[infer] {n_rows} slices -> {out_path}", flush=True)
     print(f"[infer] {len(boxes)} boxes -> {box_path}", flush=True)
 

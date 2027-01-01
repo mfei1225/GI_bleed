@@ -105,7 +105,10 @@ If the process runs out of GPU memory, lower `--batch` or `--detector-batch`. `-
 results/
   slices.csv
   boxes.csv
+  inference.json
 ```
+
+`inference.json` records the checkpoint hashes, phase order, offsets, stride, and precision. A later run can require the same file.
 
 `aggregation` reads that folder and adds `scores.csv`.
 
