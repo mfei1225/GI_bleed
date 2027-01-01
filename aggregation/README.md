@@ -63,23 +63,23 @@ three settings.
   Fit using only paired training OOF predictions, never UW or the locked set.
   One model is fitted per step, with no selection based on test AUC.
 
-## Equal slice count
+## Reported scores
 
-The reported scores use one cap for every study. `--cap 33` was the locked test comparison, because 33 was the smallest GI count in that set. Fit any combination weights on training out-of-fold rows scored with that same cap. Do not fit on the locked test set.
+The reported scores use every GI slice. A bleed can occupy only a few slices, so the patient score keeps the whole GI stack. `--steps 0` keeps the acquired slice spacing.
 
 ```bash
-python aggregate.py --results /data/site/results --gi /data/site/preprocessed/gi_occupancy.json --cap 33
+python aggregate.py --results /data/site/results --gi /data/site/preprocessed/gi_occupancy.json
 python rescore.py --results /data/site/results --data /data/site/preprocessed \
-  --out /data/site/results/equal.csv --steps 0 --cap 33
+  --out /data/site/results/features.csv --steps 0
 ```
 
-`--allow-missing-gi` keeps the full stack when a training mask is missing. Do not use it for the reported comparison. The reported comparison needs a GI mask and the same slice cap for every study.
+`--cap` is optional. It keeps the same number of evenly spaced GI slices in every study. Do not use it for the reported comparison.
 
 ## What it does
 
 Inference writes one probability per axial slice. This step keeps the GI slices and turns that stack into one number per study.
 
-`gi_occupancy.json` comes from preprocessing. A slice is GI when colon, small bowel, duodenum, stomach, or esophagus has at least 50 voxels. `gi_z` uses the same index as `0000.dcm`. A subject missing from the file keeps every slice. `--cap` then keeps the same number of evenly spaced GI slices in every study.
+`gi_occupancy.json` comes from preprocessing. A slice is GI when colon, small bowel, duodenum, stomach, or esophagus has at least 50 voxels. `gi_z` uses the same index as `0000.dcm`. A subject missing from the file keeps every slice.
 
 The locked patient rules, applied to those kept slices, are:
 
@@ -130,8 +130,7 @@ There is no yes/no cutoff in this folder. Higher means the study ranks higher in
 ```bash
 python aggregate.py \
   --results /data/site/results \
-  --gi /data/site/preprocessed/gi_occupancy.json \
-  --cap 33
+  --gi /data/site/preprocessed/gi_occupancy.json
 ```
 
 ## Output

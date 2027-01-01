@@ -1,11 +1,11 @@
-"""Score slices with the MaxViT and the detector. Writes one row per slice.
+"""Score every acquired slice with the MaxViT and the detector.
 
     python infer.py --data /data/site/preprocessed --weights /data/site/weights --out /data/site/results
 
 MaxViT reads volcache/s512. The detector reads slices/. Both are produced by
-preprocessing. Each model sees five slices at −2, −1, 0, +1, +2 mm,
-using ipp_map.json. Which slices count toward the patient score is decided
-later, in aggregation.
+preprocessing. The study stays on its acquired slice spacing. Each model sees
+five slices at −2, −1, 0, +1, +2 mm, using ipp_map.json. Which slices count
+toward the patient score is decided later, in aggregation.
 
 On a GPU, raise --batch and --detector-batch until memory is full. --stride 2
 scores every other slice. --n-folds 1 uses a single checkpoint. --models maxvit

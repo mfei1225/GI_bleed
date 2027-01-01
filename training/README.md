@@ -22,4 +22,4 @@ Faster R-CNN with a ResNet-50 feature pyramid. The input is 15 channels: five sl
 
 ## After training
 
-`inference` writes one score per slice. `aggregation` keeps the GI slices and, for the reported comparison, keeps the same number of those slices in every study. `metrics` then computes AUC. Do not choose the slice count from the labels, and do not fit a cutoff on the locked test set.
+`inference` writes one score per acquired slice. `aggregation` keeps every GI slice and turns that stack into one study score. `metrics` then computes AUC. Do not fit a cutoff on the locked test set.

@@ -3,7 +3,7 @@
     python metrics.py --scores /data/site/results/scores.csv --labels labels.csv
 
 `labels.csv` needs Subject and label. 1 is bleed, 0 is control.
-Every study must have the same `n_scored` when the scores were written with a slice cap.
+`n_scored` is the number of GI slices that entered each study score.
 """
 from __future__ import annotations
 

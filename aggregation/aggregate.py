@@ -1,13 +1,12 @@
 """Turn GI slice scores into one score per study.
 
-    python aggregate.py --results /data/site/results --gi gi_occupancy.json --cap 33
+    python aggregate.py --results /data/site/results --gi gi_occupancy.json
 
 Only slices listed in gi_occupancy.json are used. A slice is GI when colon,
 small bowel, duodenum, stomach, or esophagus has at least 50 voxels. A
-subject missing from that file keeps every slice. `--cap` keeps the same
-number of evenly spaced GI slices in every study. Use one cap for bleeds
-and controls. The locked comparison used 33, the smallest GI count in that
-test set.
+subject missing from that file keeps every slice. The reported comparison
+scores every GI slice. `--cap` is optional and keeps the same number of
+evenly spaced GI slices in every study.
 
 MaxViT is the noisy-OR of the top 8 GI slice probabilities. The detector
 score is the mean of the 10 highest GI slice scores. The blend is 0.4 times

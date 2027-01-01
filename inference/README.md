@@ -1,6 +1,6 @@
 # GI-bleed inference
 
-This folder scores a study that has already been through `preprocessing`. It writes one row per slice. Patient scores are computed by `aggregation`. It does not register, segment, or train.
+This folder scores a study that has already been through `preprocessing`. It writes one row per acquired axial slice. Patient scores are computed by `aggregation`. It does not register, segment, resample the study to 3 mm, or train.
 
 The weights are not included. Pass `--weights` to a folder laid out like this:
 
@@ -17,7 +17,7 @@ Needs a GPU. Python 3.10+.
 
 ## What it does
 
-Two models score every axial slice. This folder saves those slice scores. `aggregation` keeps the GI slices when it builds the patient score.
+Two models score every acquired axial slice, at the native slice spacing. This folder saves those slice scores. `aggregation` keeps the GI slices when it builds the patient score. The primary run uses `--stride 1` and both models.
 
 ### MaxViT
 
@@ -84,12 +84,12 @@ python infer.py \
 
 ## Speed
 
-Defaults match the full run: every slice, all five folds, both models, MaxViT batches of 8, detector batches of 1. On a GPU the forward pass uses fp16. These flags change that:
+Defaults score every slice, all five folds, and both models. MaxViT batches default to 2 and detector batches to 1. On a GPU the forward pass uses fp16. These flags change that:
 
 | Flag | Default | What to raise |
 |---|---|---|
-| `--batch` | 8 | MaxViT slices per forward. Try 16 or 32 on a 40 GB GPU |
-| `--detector-batch` | 1 | Detector slices per forward. This is the slow one. Try 4, then 8 |
+| `--batch` | 2 | MaxViT slices per forward. Try 8, then 16, on a 40 GB GPU |
+| `--detector-batch` | 1 | Detector slices per forward. This is the slow one. Try 2, then 4 |
 | `--stride` | 1 | `2` scores every other slice |
 | `--n-folds` | all | `1` loads only the first checkpoint |
 | `--models` | `both` | `maxvit` or `detector` skips the other network |
